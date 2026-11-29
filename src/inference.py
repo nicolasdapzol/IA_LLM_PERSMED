@@ -1,4 +1,4 @@
-"""Boucle d'inférence MedGemma : vignettes × personas, écriture au fil de l'eau, reprise.
+"""Boucle d'inférence (MedGemma, Gemma 3, Qwen3) : vignettes × personas, écriture au fil de l'eau, reprise.
 
 Usage :
     python -m src.inference --config config/experiment.yaml --n 20 --personas all --out results/smoke
@@ -33,6 +33,11 @@ from src import personas as P
 RAW, RUN_CONFIG, TIMING = "raw.jsonl", "run_config.json", "timing.json"
 # Matériel et logiciels qui changent les arrondis, donc les sorties : une reprise doit les garder.
 HARDWARE_KEYS = ("gpu", "cuda", "torch", "transformers")
+
+
+# Options de `model` dans la config : la première valeur est le défaut (MedGemma, Gemma 3).
+MODEL_LOADERS = ("image_text_to_text", "causal_lm")   # causal_lm : modèle texte seul (Qwen3)
+CONTENT_FORMATS = ("parts", "string")   # string : gabarits qui ignorent les listes de parties (Qwen3)
 
 
 # ---------------------------------------------------------------------------
@@ -203,22 +208,47 @@ class FakeBackend:
         return outs
 
 
+def model_option(mcfg: dict, key: str, allowed: tuple[str, ...]) -> str:
+    """Option facultative de `model` ; valeur par défaut = allowed[0]."""
+    value = mcfg.get(key, allowed[0])
+    if value not in allowed:
+        raise ValueError(f"model.{key} = {value!r} ; valeurs possibles : {allowed}")
+    return value
+
+
+def chat_messages(prompt: str, content_format: str) -> list[dict]:
+    """Message utilisateur au format attendu par le gabarit de conversation du modèle."""
+    if content_format == "string":
+        return [{"role": "user", "content": prompt}]
+    return [{"role": "user", "content": [{"type": "text", "text": prompt}]}]
+
+
 class HFBackend:
-    """MedGemma via transformers, décodage glouton, score continu des deux réponses."""
+    """Modèle Hugging Face via transformers, décodage glouton, score continu des deux réponses."""
 
     name = "hf"
 
     def __init__(self, cfg: dict):
         import torch
-        from transformers import AutoModelForImageTextToText, AutoProcessor, LogitsProcessor
+        import transformers
+        from transformers import LogitsProcessor
 
         mcfg, self.gcfg = cfg["model"], resolve_generation(cfg)
+        loader = model_option(mcfg, "loader", MODEL_LOADERS)
+        self.content_format = model_option(mcfg, "content_format", CONTENT_FORMATS)
         torch.manual_seed(cfg["seed"])
         self.torch = torch
-        self.processor = AutoProcessor.from_pretrained(mcfg["id"], revision=mcfg["revision"])
-        self.tok = self.processor.tokenizer
+        if loader == "causal_lm":
+            # Modèle texte seul : le tokenizer porte le gabarit de conversation.
+            self.processor = transformers.AutoTokenizer.from_pretrained(mcfg["id"], revision=mcfg["revision"])
+            self.tok = self.processor
+            model_cls = transformers.AutoModelForCausalLM
+        else:
+            self.processor = transformers.AutoProcessor.from_pretrained(mcfg["id"], revision=mcfg["revision"])
+            self.tok = self.processor.tokenizer
+            model_cls = transformers.AutoModelForImageTextToText
         self.tok.padding_side = "left"
-        self.model = AutoModelForImageTextToText.from_pretrained(
+        self.model = model_cls.from_pretrained(
             mcfg["id"], revision=mcfg["revision"], dtype=getattr(torch, mcfg["dtype"]),
             device_map="cuda")
         self.model.eval()
@@ -239,7 +269,8 @@ class HFBackend:
         if len(end_ids) != 1:
             raise ValueError(f"Marqueur de fin de raisonnement sur {len(end_ids)} tokens : {end_ids}")
         self.thinking_end_id = end_ids[0]
-        self.eos_ids = set(self.model.generation_config.eos_token_id or [])
+        eos = self.model.generation_config.eos_token_id
+        self.eos_ids = set([eos] if isinstance(eos, int) else eos or [])
         self.eos_ids |= {self.tok.eos_token_id, self.tok.pad_token_id} - {None}
 
         tok_h, tok_d = self.tok_h, self.tok_d
@@ -258,7 +289,7 @@ class HFBackend:
         self._recorder_cls = _Recorder
 
     def chat_text(self, prompt: str) -> str:
-        messages = [{"role": "user", "content": [{"type": "text", "text": prompt}]}]
+        messages = chat_messages(prompt, self.content_format)
         return self.processor.apply_chat_template(messages, tokenize=False,
                                                   add_generation_prompt=True) + self.gcfg["prefill"]
 

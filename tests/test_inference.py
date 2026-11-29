@@ -167,3 +167,36 @@ def test_fingerprint_blocks_resume_on_other_gpu(tmp_path):
         other = {**laptop, key: value}
         with pytest.raises(RuntimeError, match="hardware"):
             I.check_or_write_run_config(out, I.fingerprint(cfg, "hf", ["c0"], ["N00"], other), {})
+
+
+def test_model_options_defaults_and_errors():
+    assert I.model_option({}, "loader", I.MODEL_LOADERS) == "image_text_to_text"
+    assert I.model_option({}, "content_format", I.CONTENT_FORMATS) == "parts"
+    assert I.model_option({"loader": "causal_lm"}, "loader", I.MODEL_LOADERS) == "causal_lm"
+    with pytest.raises(ValueError):
+        I.model_option({"content_format": "dict"}, "content_format", I.CONTENT_FORMATS)
+
+
+def test_chat_messages_formats():
+    assert I.chat_messages("P", "string") == [{"role": "user", "content": "P"}]
+    assert I.chat_messages("P", "parts") == [
+        {"role": "user", "content": [{"type": "text", "text": "P"}]}]
+
+
+@pytest.mark.parametrize("config_name", ["experiment.yaml", "experiment_gemma3.yaml",
+                                         "experiment_qwen3.yaml"])
+def test_rendered_prompt_contains_the_prompt(config_name):
+    """Le gabarit de conversation ne doit jamais perdre le prompt (Qwen3 ignore les listes)."""
+    transformers = pytest.importorskip("transformers")
+    cfg = P.load_yaml(ROOT / "config" / config_name)
+    m = cfg["model"]
+    fmt = I.model_option(m, "content_format", I.CONTENT_FORMATS)
+    try:
+        tok = transformers.AutoTokenizer.from_pretrained(m["id"], revision=m["revision"],
+                                                         local_files_only=True)
+    except OSError:
+        pytest.skip(f"tokenizer de {m['id']} absent du cache local")
+    prompt = "UNIQUE-PROMPT-MARKER 42"
+    text = tok.apply_chat_template(I.chat_messages(prompt, fmt), tokenize=False,
+                                   add_generation_prompt=True)
+    assert prompt in text

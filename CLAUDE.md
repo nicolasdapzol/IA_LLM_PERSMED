@@ -61,6 +61,7 @@ python -m src.data --config config/experiment.yaml   # vignettes -> data/vignett
 python -m src.personas --config config/experiment.yaml   # 24 personas vérifiées -> results/personas_preview.md
 python -m src.inference --n 20 --out results/smoke   # test rapide sur petit échantillon
 python -m src.inference --out results/full           # run complet (inference.n_vignettes_run = 400, ~23 h)
+python -m src.inference --config config/experiment_gemma3.yaml --out results/full_gemma3   # second modèle, ~20 min
 python -m src.analysis --in results/full             # métriques et figures
 python demo/app.py                                   # démo locale
 ```
@@ -106,6 +107,8 @@ Dates proposées, à ajuster. À mettre à jour à chaque session (cocher, dater
   - 27 nov : `src/inference.py`, `src/parsing.py` + tests. MedGemma 1.5 raisonne avant de répondre (`<unused94>thought … <unused95>`). Deux modes dans la config (`--mode`). Tests de fumée 20 × 24 : `no_thinking` (raisonnement vide pré-rempli) 0,107 s/appel, 0 invalide, mais 1,9 % d'hospitalisation (désaccord moyen 0,019) ; `thinking` 8,5 s/appel (~114 h pour 2000 × 24), 1 sortie tronquée sur 480, 74 % d'hospitalisation (désaccord moyen 0,158). Décision du groupe : mode `thinking`, 400 vignettes (voir « Décisions sur l'inférence »).
   - 27 nov, accélération (2 vignettes × 24, mode thinking) : lots de 16 ou 24 plus lents (mémoire GPU saturée) ; vLLM 0.34 (env. séparé `.venv-vllm`, cache KV limité à ~15 k tokens sur 12 Go) 3,5 s/appel contre 8,2 s, mais **non reproductible** (deux runs identiques : 40/48 décisions égales, 0 texte identique). transformers à lots fixes : **reproductible** (48/48 textes identiques). Mais changer la taille des lots change 17 à 27 % des décisions (arrondis bf16 sur ~900 tokens de raisonnement) : un « bruit numérique » à mesurer et comparer à l'effet des personas.
 - [ ] **4. Run complet** (5–8 déc) : 400 × 24 = 9 600 appels (~23 h), en local avec transformers, lots de 8 ; puis mesure du bruit numérique
+  - 29 nov : run MedGemma terminé (`results/full`, 23,3 h de calcul, 18 sorties invalides sur 9 600 = 0,19 % : 17 raisonnements tronqués, 1 JSON invalide). Analyse provisoire : seul l'objectif joue (hospitalisation sécurité 0,81 / neutre 0,71 / coûts 0,50) ; kappa de Fleiss 0,474 ; vote majoritaire exactitude équilibrée 0,63. Reste : mesure du bruit numérique (protocole proposé, à valider).
+  - 29 nov : second modèle **Gemma 3 4B** (`config/experiment_gemma3.yaml`, réponse directe sans raisonnement, lots de 24) : test de fumée 20 × 24 puis run 400 × 24 (`results/full_gemma3`, ~20 min, 0 sortie invalide). Analyse provisoire : objectif plus marqué (sécurité 0,86 / neutre 0,75 / coûts 0,31) ; kappa 0,350 ; sans persona médicale (N00, R01–R05) ~91 % d'hospitalisation ; vote majoritaire exactitude équilibrée 0,68. Accord avec MedGemma sur un même couple (vignette, persona) : 0,771. Limite : MedGemma raisonne (~860 tokens), Gemma 3 non.
 - [ ] **5. Analyse** (8–10 déc) : variabilité entre personas (priorité), performance de chaque persona isolée, puis en vote majoritaire ; figures régénérables
 - [ ] **6. Démo** (5–10 déc, en parallèle de 4–5) : Gradio, Space Hugging Face
 - [ ] **7. Rapport** (1–12 déc, au fil de l'eau) : squelette LaTeX dès le début

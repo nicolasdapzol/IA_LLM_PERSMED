@@ -200,3 +200,21 @@ def test_rendered_prompt_contains_the_prompt(config_name):
     text = tok.apply_chat_template(I.chat_messages(prompt, fmt), tokenize=False,
                                    add_generation_prompt=True)
     assert prompt in text
+
+
+def test_batch_size_option_is_used_and_fingerprinted(tmp_path):
+    import yaml
+    cfg = make_cfg(tmp_path)
+    cfg_path = tmp_path / "experiment.yaml"
+    cfg_path.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    out = tmp_path / "run"
+    base = ["--config", str(cfg_path), "--out", str(out), "--backend", "fake", "--n", "2"]
+    I.main(base + ["--batch-size", "5"])
+    rows = read(out / I.RAW)
+    assert len(rows) == 48 and max(r["batch_size"] for r in rows) == 5
+    fp = json.loads((out / I.RUN_CONFIG).read_text(encoding="utf-8"))["fingerprint"]
+    assert fp["generation"]["batch_size"] == 5
+    with pytest.raises(RuntimeError, match="generation"):
+        I.main(base)                       # autre taille de lot : reprise refusée
+    with pytest.raises(ValueError):
+        I.main(base + ["--batch-size", "0"])

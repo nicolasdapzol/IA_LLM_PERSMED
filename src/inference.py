@@ -4,6 +4,7 @@ Usage :
     python -m src.inference --config config/experiment.yaml --n 20 --personas all --out results/smoke
     python -m src.inference --config config/experiment.yaml --out results/full      # inference.n_vignettes_run
     --mode thinking | no_thinking   (défaut : generation.mode de la config)
+    --batch-size 8                  (défaut : celle du mode ; mesure du bruit numérique)
 
 Sorties dans --out :
     raw.jsonl          une ligne par (case_id, persona_id) : prompt exact, sortie brute, score, durée
@@ -423,11 +424,18 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--out", required=True, help="dossier du run (reprise si existant)")
     ap.add_argument("--backend", choices=["hf", "fake"], default="hf")
     ap.add_argument("--mode", default=None, help="mode de generation.modes (défaut : config)")
+    ap.add_argument("--batch-size", type=int, default=None,
+                    help="taille des lots (défaut : celle du mode) ; sert à mesurer le bruit numérique")
     args = ap.parse_args(argv)
 
     cfg = P.load_yaml(args.config)
     if args.mode:
         cfg["generation"]["mode"] = args.mode
+    if args.batch_size is not None:
+        if args.batch_size < 1:
+            raise ValueError(f"--batch-size doit être >= 1 (reçu {args.batch_size}).")
+        # Écrit dans la config avant l'empreinte : un run ne peut pas reprendre avec une autre taille.
+        cfg["generation"]["modes"][cfg["generation"]["mode"]]["batch_size"] = args.batch_size
     gen = resolve_generation(cfg)
     all_personas, spec = P.load_personas(cfg)
     personas = select_personas(all_personas, args.personas)

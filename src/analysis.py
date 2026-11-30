@@ -15,8 +15,13 @@ Méthode (validée le 30 nov 2026) :
 - décomposition de la variance des décisions (vignette, facteurs, interactions, résidu) ;
 - bruit numérique : part de décisions changées dans la relance, effets recalculés sur la relance.
 
-Sorties : <run>/<out_subdir>/{effects.csv, regression.csv, variance.csv, summary.md, analysis.json}
-et, pour tous les runs, <combined_out>/{effects_all_models.csv, effects_all_models.md, effects.png}.
+Variabilité entre personas (désaccord, kappa, paires et bruit, taux par persona) : src/variability.py.
+Performance (personas isolées, AUC, vote majoritaire) : src/performance.py.
+
+Sorties : <run>/<out_subdir>/{effects.csv, regression.csv, variance.csv, summary.md, analysis.json,
+variability.md + tableaux de variabilité} et, pour tous les runs, <combined_out>/{effects_all_models.*,
+effects.png, variability_all_models.*, persona_rates.png, pairs_vs_noise.png,
+disagreement_distribution.png, pairwise_disagreement.png, performance_all_models.*, sens_spec.png}.
 """
 from __future__ import annotations
 
@@ -31,6 +36,8 @@ import yaml
 from scipy import stats
 
 from src import personas as P
+from src import performance as Perf
+from src import variability as V
 from src.parsing import read_jsonl
 
 OUTCOMES = ("all", "positives", "negatives", "balanced_accuracy")
@@ -384,8 +391,8 @@ def summary_markdown(label: str, data: RunData, effects: pd.DataFrame, reg: pd.D
 
 
 def analyse_run(run: dict, cfg: dict, personas: list[P.Persona], spec: dict,
-                labels: dict[str, int]) -> pd.DataFrame:
-    """Analyse un run, écrit ses fichiers et renvoie le tableau des effets."""
+                labels: dict[str, int]) -> tuple[pd.DataFrame, dict]:
+    """Analyse un run, écrit ses fichiers ; renvoie les effets et les mesures de variabilité."""
     acfg = cfg["analysis"]
     data = load_run(run["dir"], labels)
     by_id = {p.id: p for p in personas}
@@ -398,9 +405,14 @@ def analyse_run(run: dict, cfg: dict, personas: list[P.Persona], spec: dict,
     effects = estimate_effects(data, contrasts, acfg["n_bootstrap"], acfg["ci_level"], cfg["seed"])
     reg, test = regression(used, data, spec["factors"], acfg["reference_levels"], acfg["ci_level"])
     var = variance_decomposition(used, data, spec["factors"])
-    noise = None
+    noise, noise_data = None, None
     if run.get("noise") and Path(run["noise"], "parsed.jsonl").exists():
-        noise = noise_summary(data, load_run(run["noise"], labels), contrasts)
+        noise_data = load_run(run["noise"], labels)
+        noise = noise_summary(data, noise_data, contrasts)
+    var_res = V.analyse(data, used, spec["factors"], acfg["n_bootstrap"], acfg["ci_level"],
+                        cfg["seed"], noise_data)
+    perf_res = Perf.analyse(data, Perf.load_scores(run["dir"], data), used, acfg["n_bootstrap"],
+                            acfg["ci_level"], cfg["seed"], noise_data)
     out = Path(run["dir"]) / acfg["out_subdir"]
     out.mkdir(parents=True, exist_ok=True)
     effects.to_csv(out / "effects.csv", index=False)
@@ -415,8 +427,10 @@ def analyse_run(run: dict, cfg: dict, personas: list[P.Persona], spec: dict,
          "n_invalid": int(np.isnan(data.y).sum()), "interaction_test": test, "noise": noise,
          "contrasts": [{"name": c.name, "a": c.a, "b": c.b} for c in contrasts]},
         ensure_ascii=False, indent=2), encoding="utf-8")
+    V.write_run(var_res, data.persona_ids, out, run["label"], acfg["ci_level"])
+    Perf.write_run(perf_res, out, run["label"], acfg["ci_level"])
     print(f"{run['label']} : {out}")
-    return effects.assign(model=run["label"])
+    return effects.assign(model=run["label"]), var_res, perf_res
 
 
 def combined_outputs(all_effects: pd.DataFrame, out_dir: str | Path) -> None:
@@ -487,8 +501,15 @@ def main(argv: list[str] | None = None) -> None:
         run = known.get(str(Path(args.run_dir)), {"label": Path(args.run_dir).name, "dir": args.run_dir})
         analyse_run(run, cfg, personas, spec, labels)
         return
-    effects = [analyse_run(r, cfg, personas, spec, labels) for r in acfg["runs"]]
-    combined_outputs(pd.concat(effects, ignore_index=True), acfg["combined_out"])
+    done = [analyse_run(r, cfg, personas, spec, labels) for r in acfg["runs"]]
+    combined_outputs(pd.concat([d[0] for d in done], ignore_index=True), acfg["combined_out"])
+    by_id = {p.id: p for p in personas}
+    used = [by_id[p] for p in done[0][1]["persona_ids"]]
+    labels_ = [r["label"] for r in acfg["runs"]]
+    V.combined_outputs(dict(zip(labels_, (d[1] for d in done))), used, spec["factors"],
+                       acfg["combined_out"])
+    Perf.combined_outputs(dict(zip(labels_, (d[2] for d in done))), used, spec["factors"],
+                          acfg["combined_out"])
 
 
 if __name__ == "__main__":

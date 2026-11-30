@@ -127,3 +127,24 @@ data:
   forbidden_patterns: ['\badmi(t|ssion)', 'hospitali[sz]', '\btransfer', 'disposition',
                        'observation unit', 'discharged', 'left without', 'against medical advice',
                        'dead on arrival', 'died']
+
+# ---------------------------------------------------------------------------
+# Étape 5 : analyse (src/analysis.py) — méthode validée le 30 nov 2026
+# Effets moyens = différences de taux (points) entre groupes de personas, vignette par vignette.
+# ---------------------------------------------------------------------------
+analysis:
+  out_subdir: analysis             # <run>/analysis/ : résultats d'un modèle
+  combined_out: results/analysis   # comparaison des modèles (tableau + figure)
+  n_bootstrap: 2000                # bootstrap sur les vignettes, stratifié par classe réelle
+  ci_level: 0.95
+  label_key: label                 # vérité terrain dans data/vignettes.jsonl (1 = hospitalisation)
+  # Niveaux de référence des contrastes et du modèle linéaire.
+  reference_levels: {objective: neutre, specialty: generaliste, experience: junior}
+  # Persona « médicale sans objectif » : personas factorielles ayant ce niveau d'objectif.
+  medical_identity_objective: neutre
+  runs:                            # noise : relance avec une autre taille de lot (bruit numérique)
+    - {label: "MedGemma 1.5 4B", dir: results/full, noise: results/noise_medgemma_b8}
+    - {label: "Gemma 3 4B", dir: results/full_gemma3, noise: results/noise_gemma3_b8}
+    - {label: "Qwen3 4B", dir: results/full_qwen3, noise: results/noise_qwen3_b8}
+    - {label: "Llama 3.2 3B", dir: results/full_llama32, noise: results/noise_llama32_b8}
+    - {label: "Qwen3 8B (8 bits)", dir: results/full_qwen3_8b, noise: results/noise_qwen3_8b_b4}

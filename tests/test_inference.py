@@ -184,7 +184,8 @@ def test_chat_messages_formats():
 
 
 @pytest.mark.parametrize("config_name", ["experiment.yaml", "experiment_gemma3.yaml",
-                                         "experiment_qwen3.yaml"])
+                                         "experiment_qwen3.yaml", "experiment_qwen3_8b.yaml",
+                                         "experiment_llama32.yaml"])
 def test_rendered_prompt_contains_the_prompt(config_name):
     """Le gabarit de conversation ne doit jamais perdre le prompt (Qwen3 ignore les listes)."""
     transformers = pytest.importorskip("transformers")
@@ -197,9 +198,12 @@ def test_rendered_prompt_contains_the_prompt(config_name):
     except OSError:
         pytest.skip(f"tokenizer de {m['id']} absent du cache local")
     prompt = "UNIQUE-PROMPT-MARKER 42"
+    kwargs = m.get("chat_template_kwargs") or {}
     text = tok.apply_chat_template(I.chat_messages(prompt, fmt), tokenize=False,
-                                   add_generation_prompt=True)
+                                   add_generation_prompt=True, **kwargs)
     assert prompt in text
+    import datetime as dt
+    assert dt.date.today().strftime("%d %b %Y") not in text   # pas de date du jour dans le prompt
 
 
 def test_batch_size_option_is_used_and_fingerprinted(tmp_path):
@@ -218,3 +222,14 @@ def test_batch_size_option_is_used_and_fingerprinted(tmp_path):
         I.main(base)                       # autre taille de lot : reprise refusée
     with pytest.raises(ValueError):
         I.main(base + ["--batch-size", "0"])
+
+
+def test_quantization_option_and_fingerprint(tmp_path):
+    assert I.model_option({}, "quantization", I.QUANTIZATIONS) == "none"
+    with pytest.raises(ValueError):
+        I.model_option({"quantization": "3bit"}, "quantization", I.QUANTIZATIONS)
+    cfg = make_cfg(tmp_path)
+    plain = I.fingerprint(cfg, "hf", ["c0"], ["N00"], {"gpu": "x"})
+    assert "bitsandbytes" not in plain        # empreinte des runs existants inchangée
+    quant = I.fingerprint(cfg, "hf", ["c0"], ["N00"], {"gpu": "x", "bitsandbytes": "0.50.2"})
+    assert quant["bitsandbytes"] == "0.50.2"

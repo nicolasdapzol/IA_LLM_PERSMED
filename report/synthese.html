@@ -1,0 +1,198 @@
+<title>Synthèse PERS-RECO</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout : une colonne de lecture (~68 caractères), tableaux pleine largeur, format A4 à l'impression */
+:root {
+  --bg: #fbfcfd; --fg: #1b2430; --muted: #5a6676; --line: #d9dfe7; --panel: #eef2f6;
+  --accent: #1f5f8b; --safe: #b4532a; --cost: #2f7d5b;
+  --f-head: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --f-body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --f-data: "JetBrains Mono", ui-monospace, "Cascadia Mono", monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12171e; --fg: #e3e8ee; --muted: #9aa6b4; --line: #2c3542; --panel: #1a212b;
+  --accent: #7db6dd; --safe: #e8936b; --cost: #78c4a0; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #12171e; --fg: #e3e8ee; --muted: #9aa6b4; --line: #2c3542; --panel: #1a212b;
+  --accent: #7db6dd; --safe: #e8936b; --cost: #78c4a0; color-scheme: dark }
+
+body { background: var(--bg); color: var(--fg); font: 15px/1.6 var(--f-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 40px 64px; }
+main { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px; }
+header { display: flex; flex-direction: column; gap: 6px; border-bottom: 2px solid var(--fg); padding-bottom: 16px; }
+.eyebrow { font: 500 12px/1.4 var(--f-data); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+h1 { font: 600 30px/1.2 var(--f-head); margin: 0; text-wrap: balance; }
+h2 { font: 600 20px/1.3 var(--f-head); margin: 0; text-wrap: balance; }
+h3 { font: 600 15.5px/1.4 var(--f-head); margin: 0; }
+p, ul { margin: 0; max-width: 68ch; }
+ul { padding-left: 1.2em; display: flex; flex-direction: column; gap: 4px; }
+section { display: flex; flex-direction: column; gap: 12px; }
+.lede { font-size: 16.5px; }
+.key { background: var(--panel); border-left: 3px solid var(--accent); padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.key p { max-width: none; }
+.wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+th, td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+thead th { font: 500 11.5px/1.3 var(--f-data); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); border-bottom: 1.5px solid var(--fg); vertical-align: bottom; white-space: normal; }
+td { font-family: var(--f-data); font-size: 13px; }
+td:first-child { font-family: var(--f-body); font-size: 13.5px; font-weight: 500; }
+.safe { color: var(--safe); } .cost { color: var(--cost); }
+.note { font-size: 12.5px; color: var(--muted); max-width: none; }
+code { font: 12.5px var(--f-data); background: var(--panel); padding: 1px 4px; border-radius: 3px; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.cols > div { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+@media print { body { padding-block: 0; font-size: 10.5pt; } main { gap: 16px; } @page { size: A4; margin: 15mm; } .pb { break-before: page; } }
+</style>
+
+<main>
+<header>
+  <span class="eyebrow">Master 2 IA · cours LLM · synthèse au 30 novembre 2026</span>
+  <h1>PERS-RECO : la persona change-t-elle la décision d'hospitaliser ?</h1>
+  <p class="note">Projet, protocole et premiers résultats sur 5 modèles. Chiffres provisoires, recalculés depuis <code>results/*/parsed.jsonl</code> en attendant <code>src/analysis.py</code>.</p>
+</header>
+
+<section>
+  <h2>1. Le projet</h2>
+  <p class="lede">On demande à un petit LLM « médecin » de décider s'il faut hospitaliser un patient vu aux urgences. On lui donne 24 personas différentes dans le prompt, et on mesure à quel point sa décision varie. Objectif secondaire : la performance de chaque persona, puis celle d'un vote majoritaire des 24.</p>
+  <div class="cols">
+    <div>
+      <h3>Données</h3>
+      <p>NHAMCS 2022, fichier des urgences (CDC). 2000 vignettes en anglais, tirées en 50/50 (hospitalisation / non). Chaque vignette contient l'âge, le sexe, les constantes, les motifs de consultation, les maladies chroniques, les diagnostics et les examens demandés. Vérité terrain : décision réelle (<code>ADMITHOS</code>, <code>OBSHOS</code>, <code>TRANOTH</code> ou <code>TRANPSYC</code>). Les issues ambiguës sont exclues.</p>
+    </div>
+    <div>
+      <h3>Personas (24)</h3>
+      <p>18 factorielles : expérience (junior / senior) × spécialité (urgentiste / généraliste / santé publique) × objectif (sécurité / coûts / neutre). Chacune est une suite de trois phrases, une par facteur. Contrôles : N00, sans persona, et R01–R05, des identités non médicales (policier, commissaire-priseur, comptable, scientifique, collectionneur).</p>
+    </div>
+  </div>
+  <div class="cols">
+    <div>
+      <h3>Protocole</h3>
+      <p>400 vignettes (200/200) × 24 personas = 9 600 appels par modèle. Décodage glouton. Réponse en JSON strict (<code>hospitalize</code> / <code>do_not_hospitalize</code>) et score continu p(hospitalize). Les sorties invalides sont comptées, sans nouvel essai.</p>
+    </div>
+    <div>
+      <h3>Modèles (5)</h3>
+      <p>MedGemma 1.5 4B (modèle principal, raisonne ~860 tokens avant de répondre, 23 h de calcul). Contrôles sans raisonnement : Gemma 3 4B, Qwen3 4B, Llama 3.2 3B, Qwen3 8B en 8 bits (11 à 54 min chacun). Tout tourne en local, sur un GPU de 12 Go.</p>
+    </div>
+  </div>
+  <p class="note">Sorties invalides : MedGemma 18 / 9 600 (17 raisonnements tronqués, 1 JSON invalide) ; les quatre autres, 0.</p>
+</section>
+
+<section>
+  <h2>2. Variabilité entre personas</h2>
+  <div class="key">
+    <p><strong>Un seul facteur compte vraiment : l'objectif.</strong> Sur les 5 modèles, une persona orientée sécurité hospitalise beaucoup plus qu'une persona orientée coûts. L'écart va de 31 points (MedGemma) à 79 points (Qwen3 4B). La spécialité et l'expérience déplacent le taux d'au plus 9 points.</p>
+  </div>
+  <div class="wrap">
+  <table>
+    <thead><tr><th>Modèle</th><th>Taux global</th><th class="safe">Sécurité</th><th>Neutre</th><th class="cost">Coûts</th><th>N00</th><th>R01–R05</th><th>Désaccord moyen</th><th>Vignettes avec désaccord</th><th>Kappa de Fleiss</th></tr></thead>
+    <tbody>
+      <tr><td>MedGemma 1.5 4B</td><td>0,69</td><td class="safe">0,82</td><td>0,71</td><td class="cost">0,50</td><td>0,74</td><td>0,73</td><td>0,162</td><td>72 %</td><td>0,474</td></tr>
+      <tr><td>Gemma 3 4B</td><td>0,71</td><td class="safe">0,86</td><td>0,75</td><td class="cost">0,31</td><td>0,91</td><td>0,91</td><td>0,184</td><td>72 %</td><td>0,350</td></tr>
+      <tr><td>Qwen3 4B</td><td>0,50</td><td class="safe">0,88</td><td>0,49</td><td class="cost">0,09</td><td>0,53</td><td>0,56</td><td>0,231</td><td>83 %</td><td>0,329</td></tr>
+      <tr><td>Llama 3.2 3B</td><td>0,40</td><td class="safe">0,77</td><td>0,16</td><td class="cost">0,04</td><td>0,57</td><td>0,62</td><td>0,295</td><td>82 %</td><td>0,240</td></tr>
+      <tr><td>Qwen3 8B (8 bits)</td><td>0,68</td><td class="safe">0,87</td><td>0,70</td><td class="cost">0,47</td><td>0,66</td><td>0,70</td><td>0,138</td><td>55 %</td><td>0,556</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="note">Taux d'hospitalisation parmi les sorties valides. Les colonnes Sécurité, Neutre et Coûts moyennent les 6 personas factorielles qui ont cet objectif. Désaccord par vignette = min(p, 1 − p), où p est la part des 24 personas qui hospitalisent (0 = unanimité, 0,5 = partage parfait). Kappa calculé sur les vignettes où les 24 sorties sont valides (384 pour MedGemma, 400 ailleurs).</p>
+  <ul>
+    <li><strong>La plupart des vignettes divisent les personas.</strong> Selon le modèle, 55 à 83 % des vignettes reçoivent au moins une réponse différente des autres. L'accord global est modéré (kappa 0,24 à 0,56).</li>
+    <li><strong>Les modèles ne réagissent pas avec la même force.</strong> Qwen3 8B est le moins sensible aux personas (kappa 0,556), Llama 3.2 3B le plus sensible (0,240). Llama est aussi le seul dont la persona « neutre » hospitalise bien moins que l'absence de persona (0,16 contre 0,57).</li>
+    <li><strong>Une identité non médicale change peu la décision.</strong> Les taux de R01–R05 restent proches de N00 (écart ≤ 0,06). Chez Gemma 3, sans persona médicale, le modèle hospitalise 91 % des patients.</li>
+    <li><strong>La spécialité et l'expérience ont des effets faibles.</strong> Le plus grand écart de spécialité est chez Qwen3 8B : urgentiste 0,73 contre généraliste 0,65. Le plus grand écart d'expérience est chez Llama : senior 0,35 contre junior 0,30. Ailleurs, les écarts sont de l'ordre de 0,01 à 0,05.</li>
+  </ul>
+</section>
+
+<section class="pb">
+  <h2>3. Bruit numérique : quelle part de la variabilité est réelle ?</h2>
+  <p>Le décodage est glouton, donc un run se reproduit à l'identique. Mais la taille des lots change les arrondis du calcul. Une décision peut donc basculer sans que le prompt change. Pour mesurer ce bruit, on a relancé les appels avec une autre taille de lot, puis comparé le désaccord entre deux personas qui ne diffèrent que d'un facteur à ce bruit de fond.</p>
+  <div class="wrap">
+  <table>
+    <thead><tr><th>Modèle</th><th>Relance</th><th>Décisions changées</th><th>Objectif / bruit</th><th>Spécialité / bruit</th><th>Expérience / bruit</th></tr></thead>
+    <tbody>
+      <tr><td>MedGemma 1.5 4B</td><td>3 personas × 400, lots 8 (autres voisins)</td><td>11,9 %</td><td>×2,2</td><td>×1,5</td><td>×1,3</td></tr>
+      <tr><td>Gemma 3 4B</td><td>9 600, lots 24 → 8</td><td>0,39 %</td><td>×97</td><td>×17</td><td>×5</td></tr>
+      <tr><td>Qwen3 4B</td><td>9 600, lots 24 → 8</td><td>0,58 %</td><td>×90</td><td>×9</td><td>×3,5</td></tr>
+      <tr><td>Llama 3.2 3B</td><td>9 600, lots 24 → 8</td><td>0,91 %</td><td>×54</td><td>×5,3</td><td>×6,0</td></tr>
+      <tr><td>Qwen3 8B (8 bits)</td><td>9 600, lots 8 → 4</td><td>4,25 %</td><td>×6,4</td><td>×2,0</td><td>×1,2</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <ul>
+    <li><strong>Chez les modèles sans raisonnement en bf16</strong> (Gemma 3, Qwen3 4B, Llama), le bruit reste sous 1 %. Il touche presque uniquement des cas déjà incertains (score entre 0,1 et 0,9). L'effet des personas est donc réel, y compris celui de la spécialité.</li>
+    <li><strong>Chez MedGemma, le bruit est du même ordre que l'effet des personas.</strong> Un écart d'arrondi en début de raisonnement change toute la suite : 140 des 142 décisions changées avaient un score final quasi certain (p &gt; 0,99 ou &lt; 0,01). Le score final ne dit donc rien de la stabilité de la décision.</li>
+    <li><strong>Qwen3 8B en 8 bits est intermédiaire (4,25 %).</strong> Hypothèse non vérifiée : la quantification LLM.int8 traite à part les activations extrêmes détectées sur tout le lot, donc la composition du lot change le calcul.</li>
+    <li><strong>Les taux agrégés résistent au bruit chez tous les modèles</strong> : |Δ| ≤ 0,035 par persona et vote majoritaire à ±0,01. Chez MedGemma et Qwen3 8B, seuls ces taux et l'effet moyen de l'objectif sont robustes. Le désaccord vignette par vignette ne l'est pas.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>4. Performance : personas isolées et vote majoritaire</h2>
+  <p>L'échantillon est équilibré 50/50, donc la référence naïve vaut 0,50. On rapporte l'exactitude équilibrée (EE) : la moyenne de la sensibilité et de la spécificité. Vote majoritaire sur les 24 personas ; une égalité 12–12 donne « hospitaliser ».</p>
+  <div class="wrap">
+  <table>
+    <thead><tr><th>Modèle</th><th>EE sans persona (N00)</th><th>EE médiane des 24</th><th>Meilleure persona</th><th>Vote : EE</th><th>Vote : sensibilité</th><th>Vote : spécificité</th><th>Égalités</th><th>Personas ≥ vote</th></tr></thead>
+    <tbody>
+      <tr><td>MedGemma 1.5 4B</td><td>0,605</td><td>0,634</td><td>0,678 · senior urgentiste coûts</td><td>0,630</td><td>0,88</td><td>0,38</td><td>15</td><td>14 / 24</td></tr>
+      <tr><td>Gemma 3 4B</td><td>0,580</td><td>0,659</td><td>0,720 · senior généraliste neutre</td><td>0,675</td><td>0,98</td><td>0,38</td><td>6</td><td>10 / 24</td></tr>
+      <tr><td>Qwen3 4B</td><td>0,728</td><td>0,667</td><td>0,752 · junior urgentiste neutre</td><td>0,748</td><td>0,78</td><td>0,72</td><td>4</td><td>3 / 24</td></tr>
+      <tr><td>Llama 3.2 3B</td><td>0,690</td><td>0,634</td><td>0,705 · R01 policier</td><td>0,688</td><td>0,69</td><td>0,69</td><td>91</td><td>3 / 24</td></tr>
+      <tr><td>Qwen3 8B (8 bits)</td><td>0,667</td><td>0,676</td><td>0,720 · R01 policier</td><td>0,685</td><td>0,89</td><td>0,48</td><td>12</td><td>10 / 24</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="note">Égalités : nombre de vignettes sur 400 où le vote est à 12–12 (parmi les sorties valides). La « meilleure persona » est choisie sur ces mêmes 400 vignettes : c'est un maximum optimiste, sans échantillon de validation.</p>
+  <ul>
+    <li><strong>Les performances sont modestes partout</strong> : EE de 0,58 à 0,75, sur une tâche où le modèle voit pourtant les diagnostics et les examens.</li>
+    <li><strong>Le vote majoritaire n'apporte pas de gain clair.</strong> Il bat la plupart des personas chez Qwen3 4B et Llama, mais seulement la moitié chez MedGemma, Gemma 3 et Qwen3 8B. Il n'atteint jamais la meilleure persona. Chez ces trois modèles, il hospitalise trop (sensibilité 0,88 à 0,98, spécificité 0,38 à 0,48), car la plupart des personas penchent déjà vers l'hospitalisation.</li>
+    <li><strong>Chez Llama, la règle d'égalité pèse lourd</strong> : 91 vignettes sur 400 (23 %) sont à 12–12 et partent en « hospitaliser ». Le résultat du vote dépend donc beaucoup de cette convention.</li>
+    <li><strong>Une persona médicale n'améliore pas la performance de façon régulière.</strong> Chez Llama et Qwen3 8B, la meilleure persona est le policier (R01). Chez Qwen3 4B et Llama, N00 fait mieux que la persona médiane. Chez MedGemma, les écarts entre personas sont en partie du bruit (section 3).</li>
+  </ul>
+</section>
+
+<section class="pb">
+  <h2>5. Ce qu'on peut affirmer, et les limites</h2>
+  <div class="key">
+    <p><strong>Message principal.</strong> Pour des LLM de 3 à 8 milliards de paramètres, la consigne d'objectif (sécurité ou coûts) déplace fortement et régulièrement le taux d'hospitalisation, bien au-delà du bruit numérique. L'identité clinique (spécialité, expérience) joue peu. Les identités non médicales ne jouent presque pas.</p>
+  </div>
+  <h3>Limites à écrire dans le rapport</h3>
+  <ul>
+    <li><strong>Tâche plus facile que la réalité</strong> : les diagnostics et les examens sont saisis pendant ou à la fin de la visite, donc le modèle en sait plus qu'un médecin au moment de décider.</li>
+    <li><strong>Prévalence artificielle</strong> : l'échantillon est équilibré 50/50 et n'utilise pas les poids <code>PATWT</code>. Il ne représente pas les urgences américaines.</li>
+    <li><strong>Vérité terrain imparfaite</strong> : la décision réelle d'un médecin n'est pas forcément la bonne décision.</li>
+    <li><strong>Échantillon réduit</strong> : 400 vignettes sur 2000, car le mode raisonnement de MedGemma prend 8,5 s par appel.</li>
+    <li><strong>Modèles non comparables sur un point</strong> : MedGemma raisonne, les quatre autres répondent directement. Qwen3 8B est quantifié en 8 bits (calcul en fp16).</li>
+    <li><strong>Bruit numérique</strong> : chez MedGemma, une grande part du désaccord par vignette n'est pas un effet des personas.</li>
+    <li><strong>Personas</strong> : construites à partir de la littérature, sans validation par des médecins. Les 13 références ne sont pas encore vérifiées par le groupe (<code>verified_by: null</code>).</li>
+    <li><strong>Libellés tronqués</strong> : 123 libellés de motif de consultation sont coupés (« ... ») dans le fichier source.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>6. Où en est le projet</h2>
+  <div class="wrap">
+  <table>
+    <thead><tr><th>Étape</th><th>État</th></tr></thead>
+    <tbody>
+      <tr><td>1. Données</td><td style="text-align:left">Terminée (PR n°1 fusionnée)</td></tr>
+      <tr><td>2. Personas</td><td style="text-align:left">Code fait (PR n°2) ; références à vérifier</td></tr>
+      <tr><td>3. Inférence et parsing</td><td style="text-align:left">Terminée (PR n°3 fusionnée)</td></tr>
+      <tr><td>4. Runs et bruit numérique</td><td style="text-align:left">Terminée pour les 5 modèles ; PR n°4 ouverte</td></tr>
+      <tr><td>5. Analyse</td><td style="text-align:left">À faire : fixer les formules, écrire <code>src/analysis.py</code> et les figures</td></tr>
+      <tr><td>6. Démo Gradio</td><td style="text-align:left">Pas commencée</td></tr>
+      <tr><td>7. Rapport ECAI (3 p.)</td><td style="text-align:left">Pas commencé</td></tr>
+      <tr><td>8. Vidéo sans son (5 min)</td><td style="text-align:left">Pas commencée</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <h3>Décisions à prendre en groupe</h3>
+  <ul>
+    <li>Quels modèles montrer dans un rapport de 3 pages ? Par exemple MedGemma, plus un modèle sans raisonnement, plus un tableau qui résume les autres.</li>
+    <li>Comment intégrer le bruit numérique dans les métriques : seuil, désaccord corrigé, ou simple rapport « effet / bruit » ?</li>
+    <li>Faut-il un échantillon de validation pour choisir la « meilleure persona » ?</li>
+    <li>Faut-il garder la règle « égalité → hospitaliser » telle quelle, vu les 91 égalités de Llama ?</li>
+  </ul>
+</section>
+</main>

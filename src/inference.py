@@ -1,9 +1,10 @@
-"""Boucle d'inférence MedGemma : vignettes × personas, écriture au fil de l'eau, reprise.
+"""Boucle d'inférence (MedGemma, Gemma 3, Qwen3) : vignettes × personas, écriture au fil de l'eau, reprise.
 
 Usage :
     python -m src.inference --config config/experiment.yaml --n 20 --personas all --out results/smoke
     python -m src.inference --config config/experiment.yaml --out results/full      # inference.n_vignettes_run
     --mode thinking | no_thinking   (défaut : generation.mode de la config)
+    --batch-size 8                  (défaut : celle du mode ; mesure du bruit numérique)
 
 Sorties dans --out :
     raw.jsonl          une ligne par (case_id, persona_id) : prompt exact, sortie brute, score, durée
@@ -33,6 +34,12 @@ from src import personas as P
 RAW, RUN_CONFIG, TIMING = "raw.jsonl", "run_config.json", "timing.json"
 # Matériel et logiciels qui changent les arrondis, donc les sorties : une reprise doit les garder.
 HARDWARE_KEYS = ("gpu", "cuda", "torch", "transformers")
+
+
+# Options de `model` dans la config : la première valeur est le défaut (MedGemma, Gemma 3).
+MODEL_LOADERS = ("image_text_to_text", "causal_lm")   # causal_lm : modèle texte seul (Qwen3)
+CONTENT_FORMATS = ("parts", "string")   # string : gabarits qui ignorent les listes de parties (Qwen3)
+QUANTIZATIONS = ("none", "8bit")        # 8bit : bitsandbytes LLM.int8 (modèle trop grand pour le GPU)
 
 
 # ---------------------------------------------------------------------------
@@ -138,6 +145,8 @@ def fingerprint(cfg: dict, backend_name: str, case_ids: list[str], persona_ids: 
         "case_ids_sha256": hashlib.sha256("\n".join(case_ids).encode()).hexdigest(),
         "n_vignettes": len(case_ids),
         "persona_ids": persona_ids,
+        # Modèle quantifié : la version de bitsandbytes change aussi les sorties.
+        **({"bitsandbytes": info["bitsandbytes"]} if info.get("bitsandbytes") else {}),
     }
 
 
@@ -152,9 +161,13 @@ def check_or_write_run_config(out: Path, fp: dict, environment: dict) -> None:
                                "Utiliser un autre --out.")
         return
     tmp = path.with_suffix(".tmp")      # écriture atomique : jamais de fichier à moitié écrit
-    tmp.write_text(json.dumps({"fingerprint": fp, "environment": environment,
-                               "created_at": now()}, indent=2, ensure_ascii=False),
-                   encoding="utf-8")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(json.dumps({"fingerprint": fp, "environment": environment,
+                            "created_at": now()}, indent=2, ensure_ascii=False))
+        f.flush()
+        # Sans fsync, un arrêt brutal (redémarrage de WSL, 29 nov 2026) peut laisser
+        # run_config.json vide après os.replace.
+        os.fsync(f.fileno())
     os.replace(tmp, path)
 
 
@@ -203,24 +216,60 @@ class FakeBackend:
         return outs
 
 
+def model_option(mcfg: dict, key: str, allowed: tuple[str, ...]) -> str:
+    """Option facultative de `model` ; valeur par défaut = allowed[0]."""
+    value = mcfg.get(key, allowed[0])
+    if value not in allowed:
+        raise ValueError(f"model.{key} = {value!r} ; valeurs possibles : {allowed}")
+    return value
+
+
+def chat_messages(prompt: str, content_format: str) -> list[dict]:
+    """Message utilisateur au format attendu par le gabarit de conversation du modèle."""
+    if content_format == "string":
+        return [{"role": "user", "content": prompt}]
+    return [{"role": "user", "content": [{"type": "text", "text": prompt}]}]
+
+
 class HFBackend:
-    """MedGemma via transformers, décodage glouton, score continu des deux réponses."""
+    """Modèle Hugging Face via transformers, décodage glouton, score continu des deux réponses."""
 
     name = "hf"
 
     def __init__(self, cfg: dict):
         import torch
-        from transformers import AutoModelForImageTextToText, AutoProcessor, LogitsProcessor
+        import transformers
+        from transformers import LogitsProcessor
 
         mcfg, self.gcfg = cfg["model"], resolve_generation(cfg)
+        loader = model_option(mcfg, "loader", MODEL_LOADERS)
+        self.content_format = model_option(mcfg, "content_format", CONTENT_FORMATS)
+        quantization = model_option(mcfg, "quantization", QUANTIZATIONS)
+        # Variables passées au gabarit de conversation (ex. Llama 3.2 : date figée, sinon
+        # le gabarit insère la date du jour et le prompt change d'un jour à l'autre).
+        self.template_kwargs = dict(mcfg.get("chat_template_kwargs") or {})
         torch.manual_seed(cfg["seed"])
         self.torch = torch
-        self.processor = AutoProcessor.from_pretrained(mcfg["id"], revision=mcfg["revision"])
-        self.tok = self.processor.tokenizer
+        if loader == "causal_lm":
+            # Modèle texte seul : le tokenizer porte le gabarit de conversation.
+            self.processor = transformers.AutoTokenizer.from_pretrained(mcfg["id"], revision=mcfg["revision"])
+            self.tok = self.processor
+            model_cls = transformers.AutoModelForCausalLM
+        else:
+            self.processor = transformers.AutoProcessor.from_pretrained(mcfg["id"], revision=mcfg["revision"])
+            self.tok = self.processor.tokenizer
+            model_cls = transformers.AutoModelForImageTextToText
         self.tok.padding_side = "left"
-        self.model = AutoModelForImageTextToText.from_pretrained(
+        if self.tok.pad_token is None:   # ex. Llama 3.2 : pas de token de remplissage défini
+            self.tok.pad_token = self.tok.eos_token
+        extra = {}
+        if quantization == "8bit":
+            # Poids en int8, calculs en mcfg["dtype"] : ce n'est plus exactement le modèle d'origine.
+            extra["quantization_config"] = transformers.BitsAndBytesConfig(load_in_8bit=True)
+        self.model = model_cls.from_pretrained(
             mcfg["id"], revision=mcfg["revision"], dtype=getattr(torch, mcfg["dtype"]),
-            device_map="cuda")
+            device_map="cuda", **extra)
+        self.quantization = quantization
         self.model.eval()
 
         # Les deux réponses complètes ont un début commun ({"decision": ") puis divergent :
@@ -235,11 +284,16 @@ class HFBackend:
         start = next(i for i in range(k) if self.tok.decode(ids_h[i:k]).startswith(key))
         self.prefix, self.tok_h, self.tok_d = ids_h[start:k], ids_h[k], ids_d[k]
         # La réponse est cherchée après le dernier marqueur de fin de raisonnement.
-        end_ids = self.tok.encode(cfg["parsing"]["thinking_end"], add_special_tokens=False)
-        if len(end_ids) != 1:
-            raise ValueError(f"Marqueur de fin de raisonnement sur {len(end_ids)} tokens : {end_ids}")
-        self.thinking_end_id = end_ids[0]
-        self.eos_ids = set(self.model.generation_config.eos_token_id or [])
+        # Marqueur à null (modèle sans bloc de raisonnement, ex. Llama) : recherche depuis le début.
+        end_marker = cfg["parsing"]["thinking_end"]
+        self.thinking_end_id = None
+        if end_marker is not None:
+            end_ids = self.tok.encode(end_marker, add_special_tokens=False)
+            if len(end_ids) != 1:
+                raise ValueError(f"Marqueur de fin de raisonnement sur {len(end_ids)} tokens : {end_ids}")
+            self.thinking_end_id = end_ids[0]
+        eos = self.model.generation_config.eos_token_id
+        self.eos_ids = set([eos] if isinstance(eos, int) else eos or [])
         self.eos_ids |= {self.tok.eos_token_id, self.tok.pad_token_id} - {None}
 
         tok_h, tok_d = self.tok_h, self.tok_d
@@ -258,9 +312,9 @@ class HFBackend:
         self._recorder_cls = _Recorder
 
     def chat_text(self, prompt: str) -> str:
-        messages = [{"role": "user", "content": [{"type": "text", "text": prompt}]}]
-        return self.processor.apply_chat_template(messages, tokenize=False,
-                                                  add_generation_prompt=True) + self.gcfg["prefill"]
+        messages = chat_messages(prompt, self.content_format)
+        return self.processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True,
+                                                  **self.template_kwargs) + self.gcfg["prefill"]
 
     def info(self) -> dict:
         import torch
@@ -269,6 +323,8 @@ class HFBackend:
         return {
             "backend": self.name,
             "torch": torch.__version__, "transformers": transformers.__version__,
+            **({"bitsandbytes": __import__("bitsandbytes").__version__}
+               if self.quantization != "none" else {}),
             "cuda": torch.version.cuda, "gpu": torch.cuda.get_device_name(0),
             "chat_template_sha256": hashlib.sha256(template.encode()).hexdigest(),
             "chat_text_example": self.chat_text("<prompt>"),
@@ -282,7 +338,8 @@ class HFBackend:
 
     def _score(self, gen_ids: list[int], steps, row: int) -> dict | None:
         k = len(self.prefix)
-        begin = max((i + 1 for i, t in enumerate(gen_ids) if t == self.thinking_end_id), default=0)
+        begin = 0 if self.thinking_end_id is None else max(
+            (i + 1 for i, t in enumerate(gen_ids) if t == self.thinking_end_id), default=0)
         for start in range(begin, len(gen_ids) - k + 1):
             if gen_ids[start:start + k] == self.prefix:
                 step = start + k
@@ -392,11 +449,18 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--out", required=True, help="dossier du run (reprise si existant)")
     ap.add_argument("--backend", choices=["hf", "fake"], default="hf")
     ap.add_argument("--mode", default=None, help="mode de generation.modes (défaut : config)")
+    ap.add_argument("--batch-size", type=int, default=None,
+                    help="taille des lots (défaut : celle du mode) ; sert à mesurer le bruit numérique")
     args = ap.parse_args(argv)
 
     cfg = P.load_yaml(args.config)
     if args.mode:
         cfg["generation"]["mode"] = args.mode
+    if args.batch_size is not None:
+        if args.batch_size < 1:
+            raise ValueError(f"--batch-size doit être >= 1 (reçu {args.batch_size}).")
+        # Écrit dans la config avant l'empreinte : un run ne peut pas reprendre avec une autre taille.
+        cfg["generation"]["modes"][cfg["generation"]["mode"]]["batch_size"] = args.batch_size
     gen = resolve_generation(cfg)
     all_personas, spec = P.load_personas(cfg)
     personas = select_personas(all_personas, args.personas)

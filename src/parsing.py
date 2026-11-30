@@ -71,8 +71,13 @@ def parse_output(text: str, key: str, values: dict[str, int]) -> tuple[int | Non
     return None, INVALID_VALUE if parsed_any else INVALID_JSON
 
 
-def split_thinking(text: str, start: str, end: str) -> tuple[str | None, str | None]:
-    """Renvoie (raisonnement, réponse). Réponse None si le raisonnement n'est pas terminé."""
+def split_thinking(text: str, start: str | None, end: str | None) -> tuple[str | None, str | None]:
+    """Renvoie (raisonnement, réponse). Réponse None si le raisonnement n'est pas terminé.
+
+    Marqueurs à None (modèle sans bloc de raisonnement) : toute la sortie est la réponse.
+    """
+    if start is None or end is None:
+        return None, text
     if end in text:
         head, _, answer = text.rpartition(end)
         return head.replace(start, "", 1).strip(), answer

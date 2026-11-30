@@ -167,3 +167,69 @@ def test_fingerprint_blocks_resume_on_other_gpu(tmp_path):
         other = {**laptop, key: value}
         with pytest.raises(RuntimeError, match="hardware"):
             I.check_or_write_run_config(out, I.fingerprint(cfg, "hf", ["c0"], ["N00"], other), {})
+
+
+def test_model_options_defaults_and_errors():
+    assert I.model_option({}, "loader", I.MODEL_LOADERS) == "image_text_to_text"
+    assert I.model_option({}, "content_format", I.CONTENT_FORMATS) == "parts"
+    assert I.model_option({"loader": "causal_lm"}, "loader", I.MODEL_LOADERS) == "causal_lm"
+    with pytest.raises(ValueError):
+        I.model_option({"content_format": "dict"}, "content_format", I.CONTENT_FORMATS)
+
+
+def test_chat_messages_formats():
+    assert I.chat_messages("P", "string") == [{"role": "user", "content": "P"}]
+    assert I.chat_messages("P", "parts") == [
+        {"role": "user", "content": [{"type": "text", "text": "P"}]}]
+
+
+@pytest.mark.parametrize("config_name", ["experiment.yaml", "experiment_gemma3.yaml",
+                                         "experiment_qwen3.yaml", "experiment_qwen3_8b.yaml",
+                                         "experiment_llama32.yaml"])
+def test_rendered_prompt_contains_the_prompt(config_name):
+    """Le gabarit de conversation ne doit jamais perdre le prompt (Qwen3 ignore les listes)."""
+    transformers = pytest.importorskip("transformers")
+    cfg = P.load_yaml(ROOT / "config" / config_name)
+    m = cfg["model"]
+    fmt = I.model_option(m, "content_format", I.CONTENT_FORMATS)
+    try:
+        tok = transformers.AutoTokenizer.from_pretrained(m["id"], revision=m["revision"],
+                                                         local_files_only=True)
+    except OSError:
+        pytest.skip(f"tokenizer de {m['id']} absent du cache local")
+    prompt = "UNIQUE-PROMPT-MARKER 42"
+    kwargs = m.get("chat_template_kwargs") or {}
+    text = tok.apply_chat_template(I.chat_messages(prompt, fmt), tokenize=False,
+                                   add_generation_prompt=True, **kwargs)
+    assert prompt in text
+    import datetime as dt
+    assert dt.date.today().strftime("%d %b %Y") not in text   # pas de date du jour dans le prompt
+
+
+def test_batch_size_option_is_used_and_fingerprinted(tmp_path):
+    import yaml
+    cfg = make_cfg(tmp_path)
+    cfg_path = tmp_path / "experiment.yaml"
+    cfg_path.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    out = tmp_path / "run"
+    base = ["--config", str(cfg_path), "--out", str(out), "--backend", "fake", "--n", "2"]
+    I.main(base + ["--batch-size", "5"])
+    rows = read(out / I.RAW)
+    assert len(rows) == 48 and max(r["batch_size"] for r in rows) == 5
+    fp = json.loads((out / I.RUN_CONFIG).read_text(encoding="utf-8"))["fingerprint"]
+    assert fp["generation"]["batch_size"] == 5
+    with pytest.raises(RuntimeError, match="generation"):
+        I.main(base)                       # autre taille de lot : reprise refusée
+    with pytest.raises(ValueError):
+        I.main(base + ["--batch-size", "0"])
+
+
+def test_quantization_option_and_fingerprint(tmp_path):
+    assert I.model_option({}, "quantization", I.QUANTIZATIONS) == "none"
+    with pytest.raises(ValueError):
+        I.model_option({"quantization": "3bit"}, "quantization", I.QUANTIZATIONS)
+    cfg = make_cfg(tmp_path)
+    plain = I.fingerprint(cfg, "hf", ["c0"], ["N00"], {"gpu": "x"})
+    assert "bitsandbytes" not in plain        # empreinte des runs existants inchangée
+    quant = I.fingerprint(cfg, "hf", ["c0"], ["N00"], {"gpu": "x", "bitsandbytes": "0.50.2"})
+    assert quant["bitsandbytes"] == "0.50.2"

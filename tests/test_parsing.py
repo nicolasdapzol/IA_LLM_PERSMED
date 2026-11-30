@@ -68,3 +68,11 @@ def test_report_counts_and_rates():
 def test_parse_raw_with_thinking(text, decision, status, has_thinking):
     d, s, thinking = PA.parse_raw(text, PCFG)
     assert (d, s, thinking is not None) == (decision, status, has_thinking)
+
+
+def test_parse_raw_without_thinking_markers():
+    """Modèle sans bloc de raisonnement (marqueurs à null) : toute la sortie est la réponse."""
+    pcfg = {**PCFG, "thinking_start": None, "thinking_end": None}
+    assert PA.parse_raw('{"decision": "hospitalize"}', pcfg) == (1, PA.OK_STRICT, None)
+    decision, status, thinking = PA.parse_raw('<unused95>{"decision": "do_not_hospitalize"}', pcfg)
+    assert thinking is None and status != PA.THINKING_TRUNCATED

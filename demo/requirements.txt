@@ -1,0 +1,2 @@
+# Dépendances du Space Hugging Face (gradio est fourni par sdk_version dans README.md).
+pandas==3.1.1

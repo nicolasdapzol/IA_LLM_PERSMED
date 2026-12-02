@@ -15,3 +15,5 @@ report/*.out
 report/*.bbl
 report/*.blg
 report/*.synctex.gz
+# démo : données exportées (sous-ensemble de vignettes), publiées seulement sur le Space
+demo/data/

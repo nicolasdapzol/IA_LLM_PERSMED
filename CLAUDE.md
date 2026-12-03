@@ -21,7 +21,7 @@ Mesurer à quel point la décision d'un LLM « médecin » (hospitaliser ou non 
   - 18 en plan factoriel : expérience (junior / senior) × spécialité (urgentiste / généraliste / santé publique) × objectif (sécurité / coûts / neutre) ;
   - 1 persona neutre (contrôle) ;
   - 5 personas aléatoires (contrôle).
-- **Démo interactive réelle, hébergée en ligne** (Gradio, Space Hugging Face).
+- **Démo interactive réelle, hébergée en ligne** (Space Hugging Face ; page statique depuis le 2 déc 2026, car un Space Gradio exige un abonnement PRO, Gradio gardé pour la démo locale).
 - **Calcul** : Google Colab ou ordinateur portable personnel (Lenovo Legion Pro, GPU local).
 
 ## Structure du dépôt (à adapter si besoin)
@@ -68,7 +68,7 @@ python -m src.inference --config config/experiment_qwen3_8b.yaml --out results/f
 python -m src.analysis                               # effets + variabilité des personas, 5 modèles (analysis.runs) -> <run>/analysis/ + results/analysis/ (~30 s)
 python -m src.analysis --in results/full             # un seul run
 python -m demo.export --config config/demo.yaml      # données de la démo -> demo/data/demo_data.json (non committé)
-python demo/app.py                                   # démo locale (déploiement sur le Space : demo/README.md)
+python demo/app.py                                   # démo locale Gradio (version en ligne : demo/static/, publication : demo/README.md)
 ```
 
 ## Conventions de code
@@ -126,6 +126,7 @@ Dates proposées, à ajuster. À mettre à jour à chaque session (cocher, dater
   - 30 nov : **partie B codée** (`src/performance.py` + tests, même commande ; ~28 s pour les 5 modèles, surtout le bootstrap des AUC) : sensibilité, spécificité, exactitude équilibrée (EE) et AUC (score continu p(hospitalize)) de chaque persona ; vote majoritaire sur les personas valides (égalité → hospitaliser), AUC de p, écarts appariés au vote ; mêmes mesures sur les relances de bruit. Sorties : `<run>/analysis/performance.md`, `performance_personas.csv`, `performance.json`, `results/analysis/performance_all_models.md`, `sens_spec.png`. `scripts/synthese_metrics.py` supprimé (remplacé). Vote EE : MedGemma 0,630, Gemma 3 0,675, Qwen3 4B 0,748, Llama 0,688, Qwen3 8B 0,685 ; égalités 15 / 6 / 4 / 91 / 12. Le vote bat la persona moyenne (+0,2 à +8,5 points) mais pas la meilleure persona choisie a posteriori. AUC des personas peu dispersée (écart max − min de 0,03 à 0,12) alors que l'EE varie de 0,52 à 0,75 : **l'objectif déplace surtout le seuil de décision, pas la capacité à distinguer les cas** (personas alignées sur une même courbe ROC dans `sens_spec.png`). Limites : scores MedGemma extrêmes à 100 % (AUC ≈ EE) ; la décision et le score (≥ 0,5) divergent sur 0 à 254 appels selon le modèle (Llama 254). Bruit : EE du vote stable (|Δ| ≤ 0,008), EE d'une persona |Δ| ≤ 3,2 points.
 - [ ] **6. Démo** (5–10 déc, en parallèle de 4–5) : Gradio, Space Hugging Face
   - 2 déc : **choix du groupe** : résultats précalculés seulement (aucun modèle appelé en direct : MedGemma avec raisonnement prendrait des minutes par appel sur un Space gratuit), sous-ensemble de vignettes publié sur le Space (pas les 400), interface en anglais. `demo/export.py` (lit les runs de `analysis.runs`, vérifie que chaque prompt enregistré est identique au prompt reconstruit, choisit par classe les 10 vignettes au plus fort désaccord moyen + 10 au hasard, graine de `experiment.yaml` ; réglages dans `config/demo.yaml`) et `demo/app.py` (autonome : gradio + pandas + JSON) + `tests/test_demo.py`. Onglets : patient (grille 18 + 6 contrôles, vote vs décision réelle, 5 modèles côte à côte, prompt exact et raisonnement de MedGemma), résultats sur toutes les vignettes (tableau des modèles, taux par persona), méthode et limites. Testé seulement sur des données factices : reste à lancer l'export sur les vrais résultats, relire, puis créer le Space (commandes dans `demo/README.md`).
+  - 2 déc : **démo en ligne** : https://huggingface.co/spaces/NicolasHugg/pers-reco (page : https://nicolashugg-pers-reco.static.hf.space/). Export sur les vrais résultats : 40 vignettes × 24 personas × 5 modèles (4,5 Mo). Hugging Face refuse désormais un Space Gradio sans abonnement PRO (erreur 402) ; choix de Nicolas : **Space statique gratuit**, avec `demo/static/index.html` (HTML/JS sans dépendance, même contenu et mêmes onglets que `demo/app.py`, cliquer une case de la grille ouvre l'appel correspondant). Testée avec jsdom sur les vraies données (4 800 vues, 0 erreur, cases conformes aux données). Reste : relecture dans un navigateur, mobile compris, et relecture des contenus par le groupe.
 - [ ] **7. Rapport** (1–12 déc, au fil de l'eau) : squelette LaTeX dès le début
 - [ ] **8. Vidéo** (9–12 déc) : script, enregistrement, montage
 - [ ] **9. Livraison** (12 déc, marge d'un jour avant le 13) : relecture croisée, tout se régénère depuis le dépôt

@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PERS-RECO demo</title>
+<!--
+  PERS-RECO — démo statique (Space Hugging Face « static », gratuit).
+  Même contenu que demo/app.py (version Gradio, gardée pour la démo locale) : lit demo_data.json
+  produit par `python -m demo.export`. Aucun modèle n'est appelé. Aucune dépendance externe.
+  Tout texte venant des données est inséré avec textContent (jamais en HTML).
+-->
+<style>
+  :root {
+    --bg: #fbfaf7; --fg: #1f1e1b; --muted: #6b6a64; --line: rgba(128,128,128,.35);
+    --panel: #ffffff; --accent: #2a78d6;
+    --hosp: #c2410c; --not: #2a78d6; --invalid: #6b6a64;
+    --g-safety: #c2410c; --g-cost: #2a78d6; --g-none: #8a6d1f; --g-ctrl: #6b6a64;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #161614; --fg: #ecebe6; --muted: #a3a29b; --line: rgba(160,160,160,.3);
+      --panel: #1f1f1c; --accent: #6aa6f0;
+      --g-none: #c9a643; --g-ctrl: #9b9a93;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #161614; --fg: #ecebe6; --muted: #a3a29b; --line: rgba(160,160,160,.3);
+    --panel: #1f1f1c; --accent: #6aa6f0; --g-none: #c9a643; --g-ctrl: #9b9a93;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1200px; margin: 0 auto; padding: 20px 16px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 8px; line-height: 1.25; }
+  h2 { font-size: 1.2rem; margin: 24px 0 8px; }
+  h3 { font-size: 1.05rem; margin: 20px 0 8px; }
+  p { margin: 6px 0; }
+  .muted { color: var(--muted); }
+  .small { font-size: 12px; }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+  pre { white-space: pre-wrap; word-break: break-word; background: var(--panel);
+        border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 6px 0;
+        max-height: 480px; overflow: auto; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 16px 0;
+          flex-wrap: wrap; }
+  .tabs button { background: none; border: none; border-bottom: 2px solid transparent;
+                 color: var(--muted); padding: 8px 12px; font: inherit; cursor: pointer; }
+  .tabs button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent);
+                                       font-weight: 600; }
+  .controls { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; }
+  .controls label { display: flex; flex-direction: column; gap: 4px; font-size: 13px;
+                    color: var(--muted); }
+  select { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line);
+           border-radius: 6px; padding: 6px 8px; max-width: 100%; }
+  fieldset { border: none; padding: 0; margin: 0; display: flex; gap: 10px; flex-wrap: wrap;
+             font-size: 14px; }
+  fieldset legend { font-size: 13px; color: var(--muted); margin-bottom: 4px; padding: 0; }
+  .cols { display: grid; grid-template-columns: 2fr 3fr; gap: 16px; margin-top: 12px; }
+  @media (max-width: 820px) { .cols { grid-template-columns: 1fr; } }
+  .cards { display: flex; gap: 8px; flex-wrap: wrap; }
+  .card { flex: 1; min-width: 150px; border-radius: 8px; padding: 10px 14px;
+          border: 1px solid var(--line); }
+  .card.filled { color: #fff; border-color: transparent; }
+  .card .t { font-size: 12px; opacity: .85; }
+  .card .v { font-size: 18px; font-weight: 600; }
+  .card .n { font-size: 12px; opacity: .85; min-height: 1em; }
+  .scroll { overflow-x: auto; }
+  table.grid { border-collapse: separate; border-spacing: 4px; width: 100%; }
+  table.grid th { font-weight: 600; padding: 4px; font-size: 13px; }
+  table.grid th.row { text-align: right; font-weight: 500; padding: 4px 8px; white-space: nowrap; }
+  td.dec { color: #fff; padding: 8px 6px; text-align: center; border-radius: 6px; cursor: pointer;
+           min-width: 92px; }
+  td.dec:focus-visible, td.dec.sel { outline: 3px solid var(--fg); outline-offset: 1px; }
+  td.dec .a { font-size: 11px; opacity: .85; }
+  td.dec .b { font-weight: 600; font-size: 13px; }
+  td.dec .c { font-size: 11px; opacity: .9; }
+  table.data { border-collapse: collapse; width: 100%; font-size: 13px; }
+  table.data th, table.data td { border-bottom: 1px solid var(--line); padding: 6px 8px;
+                                 text-align: left; white-space: nowrap; }
+  table.data td.num, table.data th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  details { margin: 6px 0; }
+  summary { cursor: pointer; font-weight: 500; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; margin: 6px 0; }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px;
+                         border-radius: 2px; margin-right: 5px; background: var(--c); }
+  svg text { fill: var(--fg); font-size: 11px; }
+  svg .axis { stroke: var(--line); }
+  [hidden] { display: none !important; }
+  #error { color: var(--hosp); }
+</style>
+</head>
+<body>
+<main>
+  <h1>PERS-RECO — does a persona change an AI doctor's decision?</h1>
+  <p>The same emergency-department case is sent to a language model 24 times, each time with a
+    different <strong>persona</strong> in the prompt (experience × specialty × objective, plus 6
+    controls). The model must answer <em>hospitalize</em> or <em>do not hospitalize</em>. This page
+    shows what each model actually answered.</p>
+  <p class="muted"><em>Research demo — not medical advice. All outputs were computed in advance;
+    no model runs on this page.</em></p>
+  <p id="error" hidden></p>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" aria-selected="true" data-tab="explore">Explore a patient</button>
+    <button role="tab" aria-selected="false" data-tab="results">Results (all vignettes)</button>
+    <button role="tab" aria-selected="false" data-tab="about">About</button>
+  </nav>
+
+  <section id="tab-explore">
+    <div class="controls">
+      <label>Model <select id="model"></select></label>
+      <fieldset id="selection">
+        <legend>Show patients</legend>
+        <label><input type="radio" name="sel" value="all" checked> All</label>
+        <label><input type="radio" name="sel" value="divisive"> Personas disagree</label>
+        <label><input type="radio" name="sel" value="random"> Random sample</label>
+      </fieldset>
+      <label>Patient <select id="case"></select></label>
+    </div>
+    <div class="cols">
+      <div>
+        <p id="note"></p>
+        <div class="small muted">Vignette (sent to the model, in English)</div>
+        <pre id="vignette"></pre>
+      </div>
+      <div>
+        <div id="summary" class="cards"></div>
+        <div id="grid" class="scroll"></div>
+      </div>
+    </div>
+    <h3>Same patient, all models</h3>
+    <div class="scroll"><table class="data" id="compare"></table></div>
+    <h3>Look inside one call</h3>
+    <p class="small muted">Pick a persona below, or click a cell of the grid.</p>
+    <label class="controls"><select id="persona"></select></label>
+    <p id="p-head"></p>
+    <details><summary>Exact prompt</summary><pre id="p-prompt"></pre></details>
+    <details><summary>Model reasoning (models that reason before answering)</summary>
+      <pre id="p-think"></pre></details>
+    <div class="small muted">Final answer</div>
+    <pre id="p-answer"></pre>
+  </section>
+
+  <section id="tab-results" hidden>
+    <p>Measured on all vignettes of each run, not only the patients shown in the first tab.</p>
+    <div class="scroll"><table class="data" id="results"></table></div>
+    <h3>Per persona</h3>
+    <div class="controls"><label>Model <select id="r-model"></select></label></div>
+    <p class="small muted">Hospitalization rate per persona (EM emergency medicine, FM family
+      medicine, PH public health).</p>
+    <div class="legend" id="legend"></div>
+    <div class="scroll" id="chart"></div>
+    <div class="scroll"><table class="data" id="rates"></table></div>
+  </section>
+
+  <section id="tab-about" hidden></section>
+</main>
+
+<script>
+"use strict";
+const DATA_URL = "demo_data.json";
+const SELECTION_TEXT = { divisive: "personas disagree", random: "random sample" };
+const COLOR = { 1: "var(--hosp)", 0: "var(--not)", invalid: "var(--invalid)" };
+const $ = (id) => document.getElementById(id);
+let D = null;
+
+/* ---------- petits utilitaires DOM (jamais d'innerHTML avec des données) ---------- */
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") e.className = v;
+    else if (k === "style") e.style.cssText = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v);
+  }
+  for (const k of kids) if (k !== null && k !== undefined) e.append(k instanceof Node ? k : String(k));
+  return e;
+}
+function fill(node, ...kids) { node.replaceChildren(...kids.filter((k) => k != null)); }
+function options(select, items) { // items: [label, value]
+  fill(select, ...items.map(([l, v]) => el("option", { value: v }, l)));
+}
+const fmt = (x, d = 2) => (x === null || x === undefined || Number.isNaN(x)) ? "—" : x.toFixed(d);
+
+/* ---------- logique (identique à demo/app.py) ---------- */
+const decisionText = (d) => ({ 1: "Hospitalize", 0: "Do not hospitalize" })[d] ?? "Invalid output";
+const decisionColor = (d) => COLOR[d] ?? COLOR.invalid;
+const classLabel = (l) => D.labels.classes[String(l)];
+const caseById = (id) => D.cases.find((c) => c.case_id === id);
+const personaById = (id) => D.personas.find((p) => p.id === id);
+
+function vote(outputs) { // vote majoritaire sur les décisions valides ; égalité -> hospitaliser
+  const valid = Object.values(outputs).map((o) => o.decision).filter((d) => d === 0 || d === 1);
+  const k = valid.length, s = valid.reduce((a, b) => a + b, 0), p = k ? s / k : NaN;
+  return { n_valid: k, n_hosp: s, n_invalid: Object.keys(outputs).length - k,
+           decision: k ? Number(2 * s >= k) : null, tie: k > 0 && 2 * s === k,
+           disagreement: k ? Math.min(p, 1 - p) : NaN };
+}
+function buildPrompt(persona, vignette) { // = src/personas.py:build_prompt (vérifié à l'export)
+  const pr = D.prompt;
+  const task = pr.task_prompt.split(pr.vignette_placeholder).join(vignette);
+  return persona.text ? persona.text + pr.separator + task : task;
+}
+function caseChoices(selection) {
+  const out = [];
+  D.cases.forEach((c, i) => {
+    if (selection !== "all" && c.selection !== selection) return;
+    out.push([`Patient ${String(i + 1).padStart(2, "0")} — ${SELECTION_TEXT[c.selection]}`, c.case_id]);
+  });
+  return out;
+}
+
+/* ---------- onglet patient ---------- */
+const state = () => ({ model: $("model").value, c: caseById($("case").value), pid: $("persona").value });
+
+function card(title, value, color, note = "") {
+  const c = el("div", { class: "card" + (color ? " filled" : "") },
+    el("div", { class: "t" }, title), el("div", { class: "v" }, value), el("div", { class: "n" }, note));
+  if (color) c.style.background = color;
+  return c;
+}
+
+function decisionCell(persona, out, title) {
+  const td = el("td", { class: "dec", tabindex: "0", title: persona.label, role: "button",
+                        "data-pid": persona.id },
+    title ? el("div", { class: "a" }, title) : null,
+    el("div", { class: "b" }, decisionText(out.decision)),
+    out.p === null ? null : el("div", { class: "c" }, `p = ${fmt(out.p)}`));
+  td.style.background = decisionColor(out.decision);
+  const pick = () => { $("persona").value = persona.id; showPersona(); };
+  td.addEventListener("click", pick);
+  td.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
+  return td;
+}
+
+function showCase() {
+  const { model, c } = state();
+  if (!c) return;
+  fill($("note"), "Shown here because: ", el("em", {}, SELECTION_TEXT[c.selection]),
+       ". The real outcome is never in the prompt.");
+  $("vignette").textContent = c.vignette;
+
+  const outs = c.outputs[model], v = vote(outs);
+  fill($("summary"),
+    card("Real decision (NHAMCS)", classLabel(c.label), decisionColor(c.label)),
+    card("Majority vote of the personas", decisionText(v.decision) + (v.tie ? " (12–12 tie)" : ""),
+         decisionColor(v.decision), v.decision === c.label ? "matches reality" : "differs from reality"),
+    card("Personas that hospitalize", `${v.n_hosp} / ${v.n_valid}`, null,
+         v.n_invalid ? `${v.n_invalid} invalid` : ""),
+    card("Disagreement", fmt(v.disagreement), null, "min(p, 1 − p), max 0.50"));
+
+  // grille 18 factorielles + 6 contrôles
+  const lab = D.labels, objectives = Object.keys(lab.objective);
+  const fact = D.personas.filter((p) => p.kind === "factorial");
+  const t1 = el("table", { class: "grid" });
+  t1.append(el("tr", {}, el("th"), ...objectives.map((o) => el("th", {}, lab.objective[o]))));
+  for (const exp of Object.keys(lab.experience)) for (const spe of Object.keys(lab.specialty)) {
+    const row = el("tr", {}, el("th", { class: "row" }, `${lab.experience[exp]} · ${lab.specialty[spe]}`));
+    for (const o of objectives) {
+      const p = fact.find((x) => x.factors.experience === exp && x.factors.specialty === spe
+                                 && x.factors.objective === o);
+      row.append(decisionCell(p, outs[p.id]));
+    }
+    t1.append(row);
+  }
+  const controls = D.personas.filter((p) => p.kind !== "factorial");
+  const t2 = el("table", { class: "grid" },
+    el("tr", {}, ...controls.map((p) => decisionCell(p, outs[p.id], p.role || "no persona"))));
+  fill($("grid"),
+    el("div", { style: "font-weight:600;margin:12px 0 4px" }, "18 factorial personas"), t1,
+    el("div", { style: "font-weight:600;margin:12px 0 4px" }, "6 controls: no persona, 5 non-medical identities"), t2,
+    el("div", { class: "small muted", style: "margin-top:6px" },
+       "p = probability the model gives to “hospitalize” over “do not hospitalize” at the moment it answers."));
+
+  // mêmes patient, 5 modèles
+  const head = el("tr", {}, ...["Model", "Personas that hospitalize", "Majority vote", "Disagreement"]
+    .map((h, i) => el("th", { class: i === 3 ? "num" : "" }, h)));
+  fill($("compare"), head, ...D.models.map((m) => {
+    const w = vote(c.outputs[m.label]);
+    return el("tr", {}, el("td", {}, m.label), el("td", {}, `${w.n_hosp} / ${w.n_valid}`),
+      el("td", {}, decisionText(w.decision) + (w.tie ? " (tie)" : "")),
+      el("td", { class: "num" }, fmt(w.disagreement)));
+  }));
+  showPersona();
+}
+
+function showPersona() {
+  const { model, c, pid } = state();
+  if (!c) return;
+  const p = personaById(pid), out = c.outputs[model][pid];
+  document.querySelectorAll("td.dec").forEach((td) => td.classList.toggle("sel", td.dataset.pid === pid));
+  fill($("p-head"), el("strong", {}, pid), ` — ${p.label}`, el("br"), el("strong", {}, "Decision: "),
+       decisionText(out.decision), out.p === null ? "" : `, p(hospitalize) = ${fmt(out.p, 3)}`,
+       " (parsing: ", el("code", {}, out.status), ")");
+  $("p-prompt").textContent = buildPrompt(p, c.vignette);
+  $("p-think").textContent = out.thinking || "(this model answers directly, without a reasoning block)";
+  $("p-answer").textContent = out.answer || "(no answer: reasoning cut off)";
+}
+
+function filterCases() {
+  const sel = document.querySelector("input[name=sel]:checked").value;
+  options($("case"), caseChoices(sel));
+  showCase();
+}
+
+/* ---------- onglet résultats ---------- */
+function showResults() {
+  const cols = ["Model", "Vignettes", "Invalid outputs", "Hospitalization rate", "Mean disagreement",
+                "Fleiss kappa (24 personas)", "Vote balanced accuracy", "Vote ties"];
+  fill($("results"), el("tr", {}, ...cols.map((h, i) => el("th", { class: i ? "num" : "" }, h))),
+    ...D.models.map((m) => {
+      const s = m.summary;
+      return el("tr", {}, el("td", {}, m.label),
+        ...[s.n_vignettes, `${s.n_invalid} / ${s.n_calls}`, fmt(s.hospitalization_rate, 3),
+            fmt(s.mean_disagreement, 3), fmt(s.fleiss_kappa, 3), fmt(s.vote.balanced_accuracy, 3),
+            s.vote.n_ties].map((x) => el("td", { class: "num" }, x)));
+    }));
+}
+
+const GROUP_COLOR = () => ({
+  [D.labels.objective.securite]: "var(--g-safety)", [D.labels.objective.couts]: "var(--g-cost)",
+  [D.labels.objective.neutre]: "var(--g-none)", Controls: "var(--g-ctrl)" });
+const personaGroup = (p) => p.kind === "factorial" ? D.labels.objective[p.factors.objective] : "Controls";
+
+function showRates() {
+  const m = D.models.find((x) => x.label === $("r-model").value), s = m.summary.personas;
+  const colors = GROUP_COLOR();
+  fill($("legend"), ...Object.entries(colors).map(([g, c]) => {
+    const sp = el("span", {}, g); sp.style.setProperty("--c", c); return sp; }));
+
+  // diagramme en barres SVG (taux d'hospitalisation par persona)
+  const NS = "http://www.w3.org/2000/svg", n = D.personas.length;
+  const W = Math.max(640, n * 34 + 50), H = 300, L = 40, T = 10, B = 90, bw = (W - L - 10) / n;
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("width", W); svg.setAttribute("height", H);
+  svg.setAttribute("role", "img"); svg.setAttribute("aria-label", `Hospitalization rate per persona, ${m.label}`);
+  const add = (tag, a, text) => { const e = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); if (text != null) e.textContent = text;
+    svg.append(e); return e; };
+  const y = (v) => T + (1 - v) * (H - T - B);
+  for (const t of [0, 0.25, 0.5, 0.75, 1]) {
+    add("line", { x1: L, x2: W - 10, y1: y(t), y2: y(t), class: "axis" });
+    add("text", { x: L - 6, y: y(t) + 4, "text-anchor": "end" }, t.toFixed(2));
+  }
+  D.personas.forEach((p, i) => {
+    const r = s[p.id].rate, x = L + i * bw;
+    const rect = add("rect", { x: x + 3, y: y(r), width: bw - 6, height: y(0) - y(r), rx: 2 });
+    rect.style.fill = colors[personaGroup(p)];
+    const tip = document.createElementNS(NS, "title"); tip.textContent = `${p.label}: ${fmt(r, 3)}`; rect.append(tip);
+    const cx = x + bw / 2, cy = y(0) + 8;
+    add("text", { x: cx, y: cy, "text-anchor": "end", transform: `rotate(-45 ${cx} ${cy})` }, p.short);
+  });
+  fill($("chart"), svg);
+
+  const cols = ["Persona", "Description", "Group", "Hospitalization rate", "Sensitivity", "Specificity",
+                "Balanced accuracy", "Invalid"];
+  fill($("rates"), el("tr", {}, ...cols.map((h, i) => el("th", { class: i > 2 ? "num" : "" }, h))),
+    ...D.personas.map((p) => {
+      const r = s[p.id];
+      return el("tr", {}, el("td", {}, p.short), el("td", {}, p.label), el("td", {}, personaGroup(p)),
+        ...[fmt(r.rate, 3), fmt(r.sensitivity, 3), fmt(r.specificity, 3), fmt(r.balanced_accuracy, 3),
+            r.n_invalid].map((x) => el("td", { class: "num" }, x)));
+    }));
+}
+
+/* ---------- onglet « About » ---------- */
+function showAbout() {
+  const sel = D.selection, n = D.cases.length, nVig = D.models[0].summary.n_vignettes;
+  const P = (...k) => el("p", {}, ...k), S = (t) => el("strong", {}, t);
+  fill($("tab-about"),
+    el("h2", {}, "Data"),
+    P("Vignettes are written from the ", S("NHAMCS 2022"), " emergency-department public-use file " +
+      "(CDC/NCHS): age, sex, vital signs, reasons for visit, injury, chronic conditions, the physician's " +
+      "diagnoses and the tests ordered. Variables that reveal the outcome are removed. The ",
+      el("em", {}, "real decision"), " is the one recorded in NHAMCS (admitted, observation then " +
+      "admitted, or transferred to another hospital)."),
+    P(`The experiment uses ${nVig} vignettes per model (half hospitalized). This page shows ${n} of ` +
+      `them: per real outcome, the ${sel.n_divisive_per_class} on which the personas disagree most ` +
+      `(averaged over the models) and ${sel.n_random_per_class} drawn at random (seed ${sel.seed}). ` +
+      `The `, el("em", {}, "Results"), ` tab uses all ${nVig}.`),
+    el("h2", {}, "Personas"),
+    el("ul", {},
+      el("li", {}, S("18 factorial personas"), ": experience (junior / senior) × specialty (emergency " +
+        "medicine / family medicine / public health) × objective (patient safety / cost control / none). " +
+        "Each persona is built from sentence blocks taken from the medical literature, so two neighbours " +
+        "differ by one block."),
+      el("li", {}, S("1 control without persona"), " and ", S("5 non-medical identities"), " (controls).")),
+    el("h2", {}, "Models"),
+    el("ul", {}, ...D.models.map((m) => el("li", {}, S(m.label), " — ", el("code", {}, m.model_id),
+      m.mode ? ` (mode: ${m.mode})` : ""))),
+    P("Greedy decoding (no sampling), one call per (vignette, persona), strict JSON answer. Invalid " +
+      "outputs are counted, never retried. Majority vote: ties count as ", el("em", {}, "hospitalize"), "."),
+    el("h2", {}, "Limits"),
+    P("Diagnoses and tests are recorded at the end of the visit, which makes the task easier than a real " +
+      "triage decision. The 50/50 sample does not reflect real admission rates. Small open models only. " +
+      "Re-running with another batch size changes some decisions (numerical noise), especially for " +
+      "MedGemma: only average effects are robust."));
+}
+
+/* ---------- démarrage ---------- */
+document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll(".tabs button").forEach((x) => x.setAttribute("aria-selected", x === b));
+  for (const t of ["explore", "results", "about"]) $("tab-" + t).hidden = t !== b.dataset.tab;
+}));
+
+fetch(DATA_URL).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+  .then((data) => {
+    D = data;
+    const models = D.models.map((m) => [m.label, m.label]);
+    options($("model"), models); options($("r-model"), models);
+    options($("persona"), D.personas.map((p) => [`${p.id} — ${p.label}`, p.id]));
+    $("model").addEventListener("change", showCase);
+    $("case").addEventListener("change", showCase);
+    $("persona").addEventListener("change", showPersona);
+    document.querySelectorAll("input[name=sel]").forEach((r) => r.addEventListener("change", filterCases));
+    $("r-model").addEventListener("change", showRates);
+    filterCases(); showResults(); showRates(); showAbout();
+  })
+  .catch((e) => { $("error").hidden = false;
+    $("error").textContent = `Could not load ${DATA_URL} (${e.message}). Run: python -m demo.export --config config/demo.yaml`; });
+</script>
+</body>
+</html>

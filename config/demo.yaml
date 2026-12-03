@@ -1,0 +1,28 @@
+# Démo Gradio (demo/export.py, demo/app.py) — décidé le 2 déc 2026 :
+# résultats précalculés seulement (aucun modèle appelé en direct), sous-ensemble de vignettes,
+# interface en anglais.
+experiment_config: config/experiment.yaml   # graine, vignettes, personas, runs (analysis.runs)
+out: demo/data/demo_data.json               # ignoré par git ; poussé seulement sur le Space
+
+# Vignettes publiées : par classe réelle, les plus discutées + un tirage au hasard (graine
+# de experiment.yaml). « Discutée » = désaccord min(p, 1 − p) moyen sur les modèles.
+# L'interface indique pour chaque vignette comment elle a été choisie.
+selection:
+  n_divisive_per_class: 10
+  n_random_per_class: 10
+
+# Libellés anglais affichés dans l'interface.
+labels:
+  experience: {junior: Junior, senior: Senior}
+  specialty: {urgentiste: Emergency medicine, generaliste: Family medicine,
+              sante_publique: Public health}
+  objective: {securite: Patient safety, couts: Cost control, neutre: No stated objective}
+  no_persona: No persona (control)
+  non_medical: Non-medical identity (control)
+  classes: {1: Hospitalized, 0: Not hospitalized}
+  # Libellés courts (axe de la figure) : expérience-spécialité-objectif ; contrôles : rôle.
+  short:
+    experience: {junior: Jr, senior: Sr}
+    specialty: {urgentiste: EM, generaliste: FM, sante_publique: PH}
+    objective: {securite: Safety, couts: Cost, neutre: None}
+    no_persona: No persona
